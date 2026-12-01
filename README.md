@@ -44,10 +44,11 @@ app/src/main/assets/save/     存档引导脚本
 app/src/main/assets/i18n/     汉化注入脚本
 demo/                演示用 asar 与词典
 design/              图标源文件
-docs/                隐私与第三方组件说明
+docs/                架构、隐私与第三方组件说明
 ```
 
 ## 文档
 
+- [架构说明](docs/ARCHITECTURE.md)
 - [隐私说明](docs/PRIVACY.md)
 - [第三方组件](docs/THIRD_PARTY.md)
