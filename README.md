@@ -26,10 +26,12 @@ $env:ANDROID_HOME='<android-sdk>'
 
 产物：`app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`（仅 arm64-v8a）。
 
-## APK 备份
+## 下载 APK
 
-- [releases/AsarBox-0.1.0-arm64-v8a-debug.apk](releases/AsarBox-0.1.0-arm64-v8a-debug.apk)
-- 校验：`releases/SHA256SUMS.txt`
+APK 统一发布在 GitHub Releases：
+
+- 最新版本：https://github.com/Yunzhi555/AsarBox/releases/latest
+- v0.1.0：`AsarBox-0.1.0-arm64-v8a-debug.apk`（同时提供 `SHA256SUMS.txt`）
 
 该 APK 为 debug 签名，仅用于安装测试与备份，不适合直接上架应用商店。
 
@@ -42,7 +44,6 @@ app/src/main/assets/i18n/     汉化注入脚本
 demo/                演示用 asar 与词典
 design/              图标源文件
 docs/                隐私与第三方组件说明
-releases/            构建产物备份（APK / SHA256）
 ```
 
 ## 文档

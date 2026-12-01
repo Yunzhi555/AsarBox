@@ -13,3 +13,4 @@ app/build
 .tmp-*/
 *.log
 /demo/state.json
+/releases/
