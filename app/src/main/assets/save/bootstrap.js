@@ -480,12 +480,21 @@
 
   var lastLocal = '';
   var lastFull = '';
+  var lastFullAt = 0;
+
+  function bodySig(body) {
+    // 只保留长度和 32 位校验值，避免把整份快照字符串长期留在 JS 堆里
+    var h = 5381;
+    for (var i = 0; i < body.length; i++) {
+      h = ((h << 5) + h + body.charCodeAt(i)) | 0;
+    }
+    return body.length + ':' + h;
+  }
 
   function collectLocal() {
     var state = {
       format: 'asarbox-state',
       version: 1,
-      updatedAt: Date.now(),
       localStorage: {}
     };
     try {
@@ -662,21 +671,30 @@
     }
   }
 
-  function send(withIdb) {
-    var state = collectLocal();
+  function send(withIdb, force) {
     if (!withIdb) {
-      var body = JSON.stringify(state);
-      if (body === lastLocal) return;
-      lastLocal = body;
+      // 后台时不再每 15 秒序列化一次 localStorage，回到前台后继续
+      if (document.hidden) return;
+      var localState = collectLocal();
+      var body = JSON.stringify(localState);
+      var sig = bodySig(body);
+      if (sig === lastLocal) return;
+      lastLocal = sig;
       post(body);
       return;
     }
+    var now = Date.now();
+    // 频繁切后台时避免短时间内反复导出整个 IndexedDB
+    if (!force && now - lastFullAt < 5000) return;
+    lastFullAt = now;
+    var state = collectLocal();
     dumpIdb(function (dump) {
       if (dump) state.indexedDB = dump;
-      var body = JSON.stringify(state);
-      if (body === lastFull) return;
-      lastFull = body;
-      post(body);
+      var fullBody = JSON.stringify(state);
+      var sig = bodySig(fullBody);
+      if (sig === lastFull) return;
+      lastFull = sig;
+      post(fullBody);
     });
   }
 
@@ -699,7 +717,7 @@
     });
     // 导出存档前由原生侧触发，先做一次包含 IndexedDB 的完整快照
     window.addEventListener('asarbox-snapshot', function () {
-      send(true);
+      send(true, true);
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') send(true);

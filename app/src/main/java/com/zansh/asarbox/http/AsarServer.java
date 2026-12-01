@@ -24,9 +24,12 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
@@ -61,6 +64,9 @@ public class AsarServer {
 
     private ServerSocket serverSocket;
     private ExecutorService pool;
+    // 活动连接必须显式关闭：仅靠 shutdownNow 打断不了阻塞中的 socket 读，
+    // 退出游戏后线程和文件句柄可能残留到 15 秒超时。
+    private final Set<Socket> clients = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile boolean running;
     private Thread acceptThread;
     private int port;
@@ -120,6 +126,7 @@ public class AsarServer {
         } catch (IOException ignored) {
         }
         if (pool != null) pool.shutdownNow();
+        for (Socket socket : clients) closeQuietly(socket);
     }
 
     private void acceptLoop() {
@@ -130,9 +137,11 @@ public class AsarServer {
                     closeQuietly(socket);
                     break;
                 }
+                clients.add(socket);
                 try {
                     pool.execute(() -> handleSocket(socket));
                 } catch (RejectedExecutionException e) {
+                    clients.remove(socket);
                     closeQuietly(socket);
                 }
             } catch (IOException e) {
@@ -191,6 +200,7 @@ public class AsarServer {
                 } catch (IOException ignored) {
                 }
             }
+            clients.remove(socket);
             closeQuietly(socket);
         }
     }
@@ -261,9 +271,10 @@ public class AsarServer {
                 writeSimple(out, 405, "text/plain; charset=utf-8", "Method Not Allowed", false);
                 return false;
             }
-            JSONObject state = saveStore == null ? null : saveStore.loadState();
-            byte[] body = (state == null ? "null" : state.toString())
-                    .getBytes(StandardCharsets.UTF_8);
+            // 直接返回 state.json 原始字节，避免每次进入游戏都把整份存档解析成
+            // JSONObject 再序列化，减少大存档的瞬时内存和启动卡顿。
+            byte[] body = saveStore == null ? null : saveStore.stateBytes();
+            if (body == null) body = "null".getBytes(StandardCharsets.UTF_8);
             writeHead(out, 200, "application/json; charset=utf-8", body.length,
                     "no-store", keepAlive, null);
             if ("GET".equals(method)) out.write(body);
@@ -322,10 +333,9 @@ public class AsarServer {
                 writeSimple(out, 405, "text/plain; charset=utf-8", "Method Not Allowed", false);
                 return false;
             }
-            String js = translationStore == null
-                    ? "window.__asarboxI18n={enabled:false,count:0};\n"
-                    : translationStore.script();
-            byte[] data = js.getBytes(StandardCharsets.UTF_8);
+            byte[] data = translationStore == null
+                    ? "window.__asarboxI18n={enabled:false,count:0};\n".getBytes(StandardCharsets.UTF_8)
+                    : translationStore.scriptBytes();
             writeHead(out, 200, "application/javascript; charset=utf-8", data.length,
                     "no-store", keepAlive, null);
             if ("GET".equals(method)) out.write(data);

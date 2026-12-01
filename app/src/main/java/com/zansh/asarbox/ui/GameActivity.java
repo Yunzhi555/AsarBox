@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.util.Log;
@@ -419,10 +420,11 @@ public class GameActivity extends AppCompatActivity {
         menu.getMenu().add(0, 8, idx++, "导出存档");
         menu.getMenu().add(0, 9, idx++, "清空本游戏存档");
         menu.getMenu().add(0, 10, idx++, "存档目录");
+        menu.getMenu().add(0, 11, idx++, "释放内存");
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        menu.getMenu().add(0, 11, idx++, landscape ? "切换为竖屏" : "切换为横屏");
-        menu.getMenu().add(0, 12, idx++, "退出游戏");
+        menu.getMenu().add(0, 12, idx++, landscape ? "切换为竖屏" : "切换为横屏");
+        menu.getMenu().add(0, 13, idx++, "退出游戏");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -462,7 +464,10 @@ public class GameActivity extends AppCompatActivity {
                 case 10:
                     showSavePaths();
                     return true;
-                case 11: {
+                case 11:
+                    releaseMemory();
+                    return true;
+                case 12: {
                     boolean land = getResources().getConfiguration().orientation
                             == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
                     setRequestedOrientation(land
@@ -470,7 +475,7 @@ public class GameActivity extends AppCompatActivity {
                             : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                     return true;
                 }
-                case 12:
+                case 13:
                     confirmExit();
                     return true;
             }
@@ -722,6 +727,45 @@ public class GameActivity extends AppCompatActivity {
         }, 500);
     }
 
+    /** 主动释放 AsarBox 自身与 WebView 占用的内存；不会清存档或词典。 */
+    private void releaseMemory() {
+        if (webView == null) {
+            toast("游戏还没准备好");
+            return;
+        }
+        final int before = pssMb();
+        try {
+            // 只清内存缓存，不碰磁盘缓存和存档；随后让 WebView 归还可释放的位图/页面内存
+            webView.clearCache(false);
+            webView.freeMemory();
+        } catch (Exception ignored) {
+        }
+        System.gc();
+        final WebView view = webView;
+        view.postDelayed(() -> {
+            if (destroyed) return;
+            int after = pssMb();
+            String delta = before > 0 && after > 0
+                    ? "进程内存：" + before + " MB → " + after + " MB"
+                    : "已执行内存回收";
+            showDialog("释放内存",
+                    delta + "\n\n已清理 WebView 内存缓存，并回收可释放的 Java 堆。"
+                            + "存档、词典和游戏进度都不会受影响。\n\n"
+                            + "说明：系统内核缓存由所有应用共享，普通应用没有权限清空；"
+                            + "这里只能释放 AsarBox 自己占用的内存。");
+        }, 500);
+    }
+
+    private static int pssMb() {
+        try {
+            Debug.MemoryInfo info = new Debug.MemoryInfo();
+            Debug.getMemoryInfo(info);
+            return info.getTotalPss() / 1024;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private void showDialog(String title, String message) {
         new AlertDialog.Builder(this, R.style.DialogDark)
                 .setTitle(title)
@@ -834,10 +878,15 @@ public class GameActivity extends AppCompatActivity {
             webView.destroy();
             webView = null;
         }
+        if (fullscreenHost != null) fullscreenHost.removeAllViews();
+        customView = null;
+        customViewCallback = null;
         if (archive != null) {
             closeQuietly(archive);
             archive = null;
         }
+        saveStore = null;
+        translationStore = null;
         super.onDestroy();
     }
 

@@ -58,7 +58,7 @@ public class TranslationStore {
 
     private boolean enabled;
     private JSONObject entries = new JSONObject();
-    private String dictJson;
+    private byte[] scriptBytes;
 
     public TranslationStore(Context context, String gameId, String gameName, boolean enabled) {
         this.context = context.getApplicationContext();
@@ -77,6 +77,7 @@ public class TranslationStore {
 
     public synchronized void setEnabled(boolean enabled) {
         this.enabled = enabled;
+        this.scriptBytes = null;
     }
 
     public synchronized int count() {
@@ -111,15 +112,17 @@ public class TranslationStore {
         return new File(new File(context.getFilesDir(), "translations"), GLOBAL_ID);
     }
 
-    /** 注入用脚本：开关状态 + 词典内容 */
-    public synchronized String script() {
-        if (dictJson == null) {
-            String json = entries.toString();
+    /** 注入用脚本：开关状态 + 词典内容；按字节缓存，避免每次加载页面都重新拼一份大字符串 */
+    public synchronized byte[] scriptBytes() {
+        if (scriptBytes == null) {
             // JSON.parse 接受，但直接当 JS 表达式时 U+2028/2029 需要转义
-            dictJson = json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+            String json = entries.toString()
+                    .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+            String js = "window.__asarboxI18n={enabled:" + enabled + ",count:" + entries.length() + "};\n"
+                    + "window.__asarboxDict=" + json + ";\n";
+            scriptBytes = js.getBytes(StandardCharsets.UTF_8);
         }
-        return "window.__asarboxI18n={enabled:" + enabled + ",count:" + entries.length() + "};\n"
-                + "window.__asarboxDict=" + dictJson + ";\n";
+        return scriptBytes;
     }
 
     public synchronized Result scanSharedIfChanged() {
@@ -260,7 +263,7 @@ public class TranslationStore {
         JSONObject own = readDict(dictFile);
         if (own != null) mergeInto(merged, own);
         entries = merged;
-        dictJson = null;
+        scriptBytes = null;
     }
 
     private JSONObject readDict(File file) {

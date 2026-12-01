@@ -47,6 +47,7 @@ public class SaveStore {
     private final File dir;
     private final File stateFile;
     private final File fingerprintFile;
+    private final File seedFile;
     private long lastWriteAt;
 
     public SaveStore(Context context, String gameId, String gameName) {
@@ -55,6 +56,7 @@ public class SaveStore {
         this.dir = new File(new File(this.context.getFilesDir(), "saves"), sanitizeId(gameId));
         this.stateFile = new File(dir, "state.json");
         this.fingerprintFile = new File(dir, "imported.txt");
+        this.seedFile = new File(dir, "seed.txt");
     }
 
     public File stateFile() {
@@ -87,15 +89,19 @@ public class SaveStore {
         }
     }
 
+    /** 原始快照字节，供页面灌档；避免解析整份 JSON 后再序列化。 */
+    public synchronized byte[] stateBytes() {
+        if (!stateFile.isFile()) return null;
+        return readFile(stateFile, MAX_STATE_BYTES);
+    }
+
     /** 页面定时上报的快照。保留已有的 seedId，避免下次打开重复灌档。 */
     public synchronized boolean saveSnapshot(JSONObject posted) throws JSONException {
         // 刚导入/清空后，旧页面可能还会发一次快照，丢掉它避免覆盖新存档
         if (System.currentTimeMillis() - lastWriteAt < 3000L) return true;
-        JSONObject existing = loadState();
-        String seed = existing == null ? "" : existing.optString("seedId", "");
         posted.put("format", SaveBundle.FORMAT);
         posted.put("version", SaveBundle.VERSION);
-        posted.put("seedId", seed);
+        posted.put("seedId", readSeed());
         posted.put("updatedAt", System.currentTimeMillis());
         posted.remove("rpgSlots");
         return writeState(posted);
@@ -126,7 +132,26 @@ public class SaveStore {
             }
             tmp.delete();
         }
+        writeSeed(state.optString("seedId", ""));
         return true;
+    }
+
+    /** seedId 单独存一个小文件，快照时不必为了读它而解析几十 MB 的 state.json。 */
+    private void writeSeed(String seed) {
+        if (seed == null) seed = "";
+        try {
+            writeBytes(seedFile, seed.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "写入 seed 失败", e);
+        }
+    }
+
+    private String readSeed() {
+        String seed = readTextQuiet(seedFile);
+        if (!seed.isEmpty()) return seed;
+        // 兼容旧版本只有 state.json 的情况；下次写入后就会生成 seed.txt
+        JSONObject existing = loadState();
+        return existing == null ? "" : existing.optString("seedId", "");
     }
 
     // ------------------------------------------------------------------ 导入
@@ -363,6 +388,7 @@ public class SaveStore {
         if (stateFile.exists()) stateFile.delete();
         File tmp = new File(dir, "state.json.tmp");
         if (tmp.exists()) tmp.delete();
+        if (seedFile.exists()) seedFile.delete();
         lastWriteAt = System.currentTimeMillis();
     }
 

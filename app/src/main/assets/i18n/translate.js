@@ -79,8 +79,25 @@
   var LEAD = new RegExp('^(?:\\s|' + ESCAPE + ')*');
   var TRAIL = new RegExp('(?:\\s|' + ESCAPE + ')*$');
 
+  var cache = typeof Map === 'function' ? new Map() : null;
+  var CACHE_MAX = 1024;
+
   function translate(text) {
     if (typeof text !== 'string' || text.length === 0) return text;
+    // 画布每帧会重复绘制同一批文本，小缓存能显著减少归一化开销
+    if (cache && text.length <= 256) {
+      var cached = cache.get(text);
+      if (cached !== undefined) return cached;
+    }
+    var result = translateUncached(text);
+    if (cache && text.length <= 256) {
+      if (cache.size >= CACHE_MAX) cache.clear();
+      cache.set(text, result);
+    }
+    return result;
+  }
+
+  function translateUncached(text) {
     var hit = lookup(text);
     if (hit !== null) return hit;
 
@@ -135,6 +152,7 @@
   var originals = typeof WeakMap === 'function' ? new WeakMap() : null;
   var lastWritten = typeof WeakMap === 'function' ? new WeakMap() : null;
   var queue = [];
+  var queueHead = 0;
   var scheduled = false;
 
   function processText(node) {
@@ -164,12 +182,17 @@
   function flush() {
     scheduled = false;
     var budget = 4000;
-    while (queue.length > 0 && budget-- > 0) {
-      var item = queue.shift();
+    while (queueHead < queue.length && budget-- > 0) {
+      var item = queue[queueHead++];
       if (item.nodeType === 3) processText(item);
       else if (item.nodeType === 1) walk(item);
     }
-    if (queue.length > 0) schedule();
+    if (queueHead < queue.length) {
+      schedule();
+    } else {
+      queue.length = 0;
+      queueHead = 0;
+    }
   }
 
   function schedule() {
@@ -191,7 +214,7 @@
           }
         }
       }
-      if (queue.length > 0) schedule();
+      if (queue.length > queueHead) schedule();
     });
     if (document.documentElement) {
       observer.observe(document.documentElement, {
